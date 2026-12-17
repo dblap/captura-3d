@@ -40,13 +40,21 @@
 <div class="controls">
   <button id="start">Iniciar cámara</button>
   <button id="shot" disabled>Capturar</button>
+  <select id="interval" title="Intervalo entre fotos">
+    <option value="3">Cada 3 s</option>
+    <option value="5">Cada 5 s</option>
+    <option value="8">Cada 8 s</option>
+    <option value="10">Cada 10 s</option>
+  </select>
   <button id="series" disabled>Serie 360° (24)</button>
   <button id="stop" hidden>Detener serie</button>
-  <button id="download" disabled>Descargar todas</button>
+  <button id="zip" disabled>Descargar ZIP</button>
+  <button id="download" disabled>Descargar una a una</button>
 </div>
 <p id="msg"></p>
 <div class="gallery" id="gallery"></div>
 <canvas id="canvas" hidden></canvas>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 const video = document.getElementById("video");
 const canvas = document.getElementById("canvas");
@@ -58,13 +66,15 @@ const btnShot = document.getElementById("shot");
 const btnSeries = document.getElementById("series");
 const btnStop = document.getElementById("stop");
 const btnDownload = document.getElementById("download");
+const btnZip = document.getElementById("zip");
 let stream = null, seq = 0, photos = [], timer = null, seriesIndex = 0;
-const SERIES_TOTAL = 24, SERIES_MS = 3000;
+const SERIES_TOTAL = 24;
 
 function setMsg(text) { msg.textContent = text; }
 function update() {
   hud.textContent = photos.length + " fotos";
   btnDownload.disabled = photos.length === 0;
+  btnZip.disabled = photos.length === 0;
   btnShot.disabled = !stream;
   btnSeries.disabled = !stream;
 }
@@ -105,8 +115,10 @@ function capture(prefix) {
     const name = prefix + "_" + String(seq).padStart(3, "0") + ".jpg";
     const url = URL.createObjectURL(blob);
     photos.push({ name, url, blob });
-    const div = document.createElement("div");
+    const div = document.createElement("a");
     div.className = "thumb";
+    div.href = url;
+    div.download = name;
     const img = document.createElement("img");
     img.src = url;
     const sp = document.createElement("span");
@@ -128,15 +140,29 @@ function startSeries() {
   btnSeries.hidden = true;
   btnStop.hidden = false;
   setMsg("Serie 360°: gira el robot 15° entre fotos.");
+  const ms = parseInt(document.getElementById("interval").value, 10) * 1000;
   const tick = () => {
     if (seriesIndex >= SERIES_TOTAL) { stopSeries(); setMsg("Serie completa: 24 fotos."); return; }
     capture("serie");
     seriesIndex += 1;
-    setMsg("Foto " + seriesIndex + "/" + SERIES_TOTAL + " — gira el robot 15°.");
+    setMsg("Foto " + seriesIndex + "/" + SERIES_TOTAL + " — avanza 15° alrededor del robot.");
     beep();
   };
   tick();
-  timer = setInterval(tick, SERIES_MS);
+  timer = setInterval(tick, ms);
+}
+async function downloadZip() {
+  if (!photos.length) return;
+  if (typeof JSZip === "undefined") { setMsg("No se pudo cargar JSZip; revisa la conexión o usa las miniaturas."); return; }
+  setMsg("Creando ZIP de " + photos.length + " fotos...");
+  const zip = new JSZip();
+  for (const p of photos) zip.file(p.name, p.blob);
+  const blob = await zip.generateAsync({ type: "blob" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "fotos_robot.zip";
+  document.body.appendChild(a); a.click(); a.remove();
+  setMsg("ZIP listo. Revisa Descargas.");
 }
 async function downloadAll() {
   if (!photos.length) return;
@@ -154,6 +180,7 @@ btnShot.addEventListener("click", () => capture("robot"));
 btnSeries.addEventListener("click", startSeries);
 btnStop.addEventListener("click", stopSeries);
 btnDownload.addEventListener("click", downloadAll);
+btnZip.addEventListener("click", downloadZip);
 update();
 </script>
 </body>

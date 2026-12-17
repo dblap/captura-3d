@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Captura 3D del robot</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+  header { padding: 10px 14px; background: #1f3864; }
+  h1 { font-size: 18px; margin: 0; }
+  .sub { font-size: 12px; opacity: .85; margin-top: 2px; }
+  .wrap { position: relative; background: #000; }
+  video { width: 100%; display: block; max-height: 70vh; object-fit: contain; }
+  .guide { position: absolute; inset: 0; pointer-events: none; }
+  .ring { position: absolute; left: 50%; top: 50%; width: 60vmin; height: 60vmin; transform: translate(-50%, -50%); border: 2px dashed rgba(255,255,255,.7); border-radius: 50%; }
+  .cross { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; transform: translate(-50%, -50%); }
+  .cross:before, .cross:after { content: ""; position: absolute; background: rgba(255,255,255,.8); }
+  .cross:before { left: 50%; top: 0; width: 1px; height: 100%; }
+  .cross:after { top: 50%; left: 0; height: 1px; width: 100%; }
+  .hud { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,.6); padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; }
+  button { font-size: 15px; padding: 10px 12px; border-radius: 8px; border: 0; background: #2e5496; color: #fff; }
+  button:disabled { opacity: .45; }
+  #msg { padding: 0 12px; font-size: 13px; color: #ffd75e; min-height: 18px; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; padding: 10px; }
+  .thumb { position: relative; }
+  .thumb img { width: 100%; border-radius: 6px; display: block; }
+  .thumb span { position: absolute; left: 2px; bottom: 2px; font-size: 10px; background: rgba(0,0,0,.6); padding: 1px 3px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Captura 3D — robot</h1>
+  <div class="sub">Android · Chrome · HTTPS · gira el robot, no la cámara · 15° entre fotos</div>
+</header>
+<div class="wrap">
+  <video id="video" playsinline muted></video>
+  <div class="guide"><div class="ring"></div><div class="cross"></div><div class="hud" id="hud">0 fotos</div></div>
+</div>
+<div class="controls">
+  <button id="start">Iniciar cámara</button>
+  <button id="shot" disabled>Capturar</button>
+  <button id="series" disabled>Serie 360° (24)</button>
+  <button id="stop" hidden>Detener serie</button>
+  <button id="download" disabled>Descargar todas</button>
+</div>
+<p id="msg"></p>
+<div class="gallery" id="gallery"></div>
+<canvas id="canvas" hidden></canvas>
+<script>
+const video = document.getElementById("video");
+const canvas = document.getElementById("canvas");
+const hud = document.getElementById("hud");
+const gallery = document.getElementById("gallery");
+const msg = document.getElementById("msg");
+const btnStart = document.getElementById("start");
+const btnShot = document.getElementById("shot");
+const btnSeries = document.getElementById("series");
+const btnStop = document.getElementById("stop");
+const btnDownload = document.getElementById("download");
+let stream = null, seq = 0, photos = [], timer = null, seriesIndex = 0;
+const SERIES_TOTAL = 24, SERIES_MS = 3000;
+
+function setMsg(text) { msg.textContent = text; }
+function update() {
+  hud.textContent = photos.length + " fotos";
+  btnDownload.disabled = photos.length === 0;
+  btnShot.disabled = !stream;
+  btnSeries.disabled = !stream;
+}
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
+    g.gain.value = 0.05; o.start(); o.stop(ctx.currentTime + 0.08);
+  } catch (e) {}
+}
+async function start() {
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setMsg("Este navegador no permite la cámara. Abre la página con HTTPS (GitHub Pages).");
+      return;
+    }
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    video.srcObject = stream;
+    await video.play();
+    setMsg("Cámara lista. Mantén el robot quieto y gira el robot 15° entre fotos.");
+    update();
+  } catch (e) {
+    setMsg("No se pudo abrir la cámara: " + e.message + ". Revisa permisos y que la página sea HTTPS.");
+  }
+}
+function capture(prefix) {
+  if (!video.videoWidth) return;
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.toBlob((blob) => {
+    if (!blob) return;
+    seq += 1;
+    const name = prefix + "_" + String(seq).padStart(3, "0") + ".jpg";
+    const url = URL.createObjectURL(blob);
+    photos.push({ name, url, blob });
+    const div = document.createElement("div");
+    div.className = "thumb";
+    const img = document.createElement("img");
+    img.src = url;
+    const sp = document.createElement("span");
+    sp.textContent = name;
+    div.appendChild(img); div.appendChild(sp);
+    gallery.prepend(div);
+    update();
+  }, "image/jpeg", 0.92);
+}
+function stopSeries() {
+  if (timer) { clearInterval(timer); timer = null; }
+  btnSeries.hidden = false;
+  btnStop.hidden = true;
+  setMsg("Serie detenida.");
+}
+function startSeries() {
+  if (!stream) return;
+  seriesIndex = 0;
+  btnSeries.hidden = true;
+  btnStop.hidden = false;
+  setMsg("Serie 360°: gira el robot 15° entre fotos.");
+  const tick = () => {
+    if (seriesIndex >= SERIES_TOTAL) { stopSeries(); setMsg("Serie completa: 24 fotos."); return; }
+    capture("serie");
+    seriesIndex += 1;
+    setMsg("Foto " + seriesIndex + "/" + SERIES_TOTAL + " — gira el robot 15°.");
+    beep();
+  };
+  tick();
+  timer = setInterval(tick, SERIES_MS);
+}
+async function downloadAll() {
+  if (!photos.length) return;
+  setMsg("Descargando. Si Chrome pide permiso para varias descargas, permite.");
+  for (const p of photos) {
+    const a = document.createElement("a");
+    a.href = p.url; a.download = p.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    await new Promise((r) => setTimeout(r, 450));
+  }
+  setMsg("Listo. Revisa la carpeta Descargas.");
+}
+btnStart.addEventListener("click", start);
+btnShot.addEventListener("click", () => capture("robot"));
+btnSeries.addEventListener("click", startSeries);
+btnStop.addEventListener("click", stopSeries);
+btnDownload.addEventListener("click", downloadAll);
+update();
+</script>
+</body>
+</html>
